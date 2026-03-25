@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Lot Entry</title>
+
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+    <style>
+        table {
+            border-collapse: collapse;
+            width: 85%;
+        }
+        th, td {
+            padding: 8px;
+            text-align: center;
+        }
+        input {
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .top-bar input, .top-bar select {
+            width: 200px;
+            margin: 5px;
+        }
+        .delete-btn {
+            color: red;
+            cursor: pointer;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+
+<h2>Lot Entry System</h2>
+
+<!-- 🔷 TOP SEARCH -->
+<div class="top-bar">
+
+    Date:
+    <input type="date" id="top-date">
+
+    Customer:
+    <select id="top-customer">
+        <option value="">Select</option>
+    </select>
+
+    Lot:
+    <select id="top-lot">
+        <option value="">Select</option>
+    </select>
+
+</div>
+
+<br>
+
+<!-- 🔷 TABLE -->
+<table border="1" id="table">
+    <tr>
+        <th onclick="sortTable(0)">Date ⬍</th>
+        <th onclick="sortTable(1)">Customer ⬍</th>
+        <th onclick="sortTable(2)">Lot ⬍</th>
+        <th>Delete</th>
+    </tr>
+
+    {% for row in data %}
+    <tr>
+        <td>{{ row.date }}</td>
+        <td>{{ row.customer }}</td>
+        <td class="lot-val">{{ row.lot_number }}</td>
+        <td><span class="delete-btn">❌</span></td>
+    </tr>
+    {% endfor %}
+
+    <!-- INPUT ROW -->
+    <tr class="input-row">
+        <td><input type="date" class="date"></td>
+        <td><input type="text" class="customer"></td>
+        <td><input type="text" class="lot"></td>
+        <td></td>
+    </tr>
+</table>
+
+<script>
+$(document).ready(function(){
+
+    // 🔥 FUNCTION: UPDATE DROPDOWN FROM TABLE
+    function updateDropdowns(){
+
+        let customers = new Set();
+        let lots = new Set();
+
+        $("#table tr").each(function(){
+            let c = $(this).find("td:eq(1)").text();
+            let l = $(this).find(".lot-val").text();
+
+            if(c) customers.add(c);
+            if(l) lots.add(l);
+        });
+
+        // CLEAR
+        $("#top-customer").html('<option value="">Select</option>');
+        $("#top-lot").html('<option value="">Select</option>');
+
+        // ADD
+        customers.forEach(function(c){
+            $("#top-customer").append(`<option value="${c}">${c}</option>`);
+        });
+
+        lots.forEach(function(l){
+            $("#top-lot").append(`<option value="${l}">${l}</option>`);
+        });
+    }
+
+    // 🔷 DATE CHANGE → FILTER DROPDOWN FROM DB
+    $("#top-date").change(function(){
+
+        let date = $(this).val();
+
+        $.get("/get-dropdown/", {date: date}, function(data){
+
+            $("#top-customer").html('<option value="">Select</option>');
+            $("#top-lot").html('<option value="">Select</option>');
+
+            data.customers.forEach(function(c){
+                $("#top-customer").append(`<option value="${c}">${c}</option>`);
+            });
+
+            data.lots.forEach(function(l){
+                $("#top-lot").append(`<option value="${l}">${l}</option>`);
+            });
+
+        });
+    });
+
+    // 🔁 CUSTOMER → LAST LOT
+    $("#top-customer").change(function(){
+
+        let customer = $(this).val();
+        let date = $("#top-date").val();
+
+        if(!date) return;
+
+        $.get("/get-last/", {
+            customer: customer,
+            date: date
+        }, function(data){
+            $("#top-lot").val(data.lot || "");
+        });
+    });
+
+    // 🔁 LOT → CUSTOMER + DATE
+    $("#top-lot").change(function(){
+
+        let lot = $(this).val();
+
+        $.get("/get-last/", {lot: lot}, function(data){
+            $("#top-customer").val(data.customer || "");
+            $("#top-date").val(data.date || "");
+        });
+    });
+
+    // 📥 SAVE ROW
+    function saveRow(row){
+
+        let date = row.find(".date").val();
+        let customer = row.find(".customer").val();
+        let lot = row.find(".lot").val();
+
+        if(!date || !customer || !lot){
+            return;
+        }
+
+        $.post("", {
+            date: date,
+            customer: customer,
+            lot: lot,
+            csrfmiddlewaretoken: "{{ csrf_token }}"
+        }, function(res){
+
+            if(res.status === "error"){
+                alert(res.message);
+                return;
+            }
+
+            // Convert row
+            row.html(`
+                <td>${date}</td>
+                <td>${customer}</td>
+                <td class="lot-val">${lot}</td>
+                <td><span class="delete-btn">❌</span></td>
+            `);
+
+            // 🔥 UPDATE DROPDOWN
+            updateDropdowns();
+
+            // Add new row
+            $("#table").append(`
+                <tr class="input-row">
+                    <td><input type="date" class="date"></td>
+                    <td><input type="text" class="customer"></td>
+                    <td><input type="text" class="lot"></td>
+                    <td></td>
+                </tr>
+            `);
+        });
+    }
+
+    // SAVE ON BLUR
+    $(document).on("blur", ".lot", function(){
+        let row = $(this).closest("tr");
+        saveRow(row);
+    });
+
+    // ❌ DELETE
+    $(document).on("click", ".delete-btn", function(){
+        let row = $(this).closest("tr");
+        let lot = row.find(".lot-val").text();
+
+        if(confirm("Delete?")){
+            $.post("/delete-row/", {
+                lot: lot,
+                csrfmiddlewaretoken: "{{ csrf_token }}"
+            }, function(res){
+                if(res.status === "deleted"){
+                    row.remove();
+                    updateDropdowns(); // 🔥 update after delete
+                }
+            });
+        }
+    });
+
+    // 🔥 INITIAL LOAD
+    updateDropdowns();
+
+});
+</script>
+<script>
+let sortDirection = {};
+
+function sortTable(columnIndex) {
+
+    let table = document.getElementById("table");
+    let rows = Array.from(table.rows).slice(1); // skip header
+
+    // Remove input row
+    let inputRow = rows.pop();
+
+    // Toggle direction
+    sortDirection[columnIndex] = !sortDirection[columnIndex];
+
+    rows.sort((a, b) => {
+
+        let x = a.cells[columnIndex].innerText.toLowerCase();
+        let y = b.cells[columnIndex].innerText.toLowerCase();
+
+        // DATE SORT
+        if(columnIndex === 0){
+            return sortDirection[columnIndex]
+                ? new Date(x) - new Date(y)
+                : new Date(y) - new Date(x);
+        }
+
+        // NUMBER SORT (LOT)
+        if(columnIndex === 2){
+            return sortDirection[columnIndex]
+                ? x - y
+                : y - x;
+        }
+
+        // TEXT SORT
+        return sortDirection[columnIndex]
+            ? x.localeCompare(y)
+            : y.localeCompare(x);
+    });
+
+    // Re-append rows
+    rows.forEach(row => table.appendChild(row));
+
+    // Re-add input row at bottom
+    table.appendChild(inputRow);
+}
+</script>
+
+</body>
+</html>
